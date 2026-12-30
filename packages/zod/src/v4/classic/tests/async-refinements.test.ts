@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import * as z from "zod/v4";
 
@@ -65,4 +65,22 @@ test("async refine that uses value", async () => {
   const r2 = await schema1.safeParseAsync("asdf123");
   expect(r2.success).toBe(true);
   expect(r2.data).toEqual("asdf123");
+});
+
+test("sync parsing an async refinement does not leave a rejected promise unhandled", async () => {
+  const unhandled = vi.fn();
+  const listener = (reason: unknown) => unhandled(reason);
+  process.on("unhandledRejection", listener);
+
+  try {
+    const schema = z.string().refine(async () => {
+      throw new Error("db down");
+    });
+
+    expect(() => schema.safeParse("x")).toThrow(z.core.$ZodAsyncError);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
 });
